@@ -3,6 +3,8 @@
 
   const payload = window.DASHBOARD_DATA || { generated_at: "", source_files: 0, records: [] };
   const records = Array.isArray(payload.records) ? payload.records : [];
+  const getDetailRecord = window.createDashboardDetailsLoader(payload);
+  let drawerRequest = 0;
   const PAGE_SIZE = 12;
 
   const STATUS = {
@@ -325,9 +327,7 @@
     $("prTableBody").querySelectorAll("tr").forEach(row => row.addEventListener("click", () => openDrawer(Number(row.dataset.pr))));
   }
 
-  function openDrawer(prNumber) {
-    const r = records.find(item => item.pr_number === prNumber);
-    if (!r) return;
+  function renderDrawer(r) {
     $("drawerPr").textContent = `PR #${r.pr_number}`;
     $("drawerContent").innerHTML = `
       <h3 class="drawer-title">${escapeHtml(r.title || "未命名 PR")}</h3>
@@ -350,13 +350,30 @@
       <section class="detail-section"><h3>数据来源</h3><p>${escapeHtml(r.source_file || "归档库")}</p>
         ${reportLink(r.pr_url, "打开 PyTorch PR")}
       </section>`;
+  }
+
+  async function openDrawer(prNumber) {
+    if (!records.some(item => item.pr_number === prNumber)) return;
+    const request = ++drawerRequest;
+    $("drawerPr").textContent = `PR #${prNumber}`;
+    $("drawerContent").innerHTML = `<p role="status">正在加载完整分析…</p>`;
     $("drawerBackdrop").hidden = false;
     $("detailDrawer").classList.add("open");
     $("detailDrawer").setAttribute("aria-hidden", "false");
     document.body.style.overflow = "hidden";
+    try {
+      const record = await getDetailRecord(prNumber);
+      if (request === drawerRequest) renderDrawer(record);
+    } catch (error) {
+      if (request !== drawerRequest) return;
+      $("drawerContent").innerHTML = `<p role="alert">无法加载完整分析，请重试或刷新页面。</p>
+        <button id="retryDetail" type="button">重试</button>`;
+      $("retryDetail").addEventListener("click", () => openDrawer(prNumber));
+    }
   }
 
   function closeDrawer() {
+    drawerRequest += 1;
     $("detailDrawer").classList.remove("open");
     $("detailDrawer").setAttribute("aria-hidden", "true");
     $("drawerBackdrop").hidden = true;
